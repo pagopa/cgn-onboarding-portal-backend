@@ -1,5 +1,9 @@
 package it.gov.pagopa.cgn.portal.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import it.gov.pagopa.cgn.portal.config.ConfigProperties;
 import it.gov.pagopa.cgn.portal.converter.DataExportEycaWrapperConverter;
 import it.gov.pagopa.cgn.portal.converter.DeleteDataExportEycaWrapperConverter;
@@ -34,6 +38,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.ObjectUtils;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 
 import javax.transaction.Transactional;
@@ -68,6 +73,12 @@ public class ExportService {
     public static final Integer LIVE_YES_INT = 1;
     public static final Integer LIVE_NO_INT = 0;
     public static final String JSON = "json";
+    public static final String OPERATION_CREATE = "CREATE";
+    public static final String OPERATION_UPDATE = "UPDATE";
+    public static final String OPERATION_DELETE = "DELETE";
+    static final String NO_DISCOUNT_IN_EYCA_RESPONSE = "No discount in the EYCA response";
+    static final String EYCA_ERROR_WITHOUT_TEXT = "EYCA error without description";
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final AgreementRepository agreementRepository;
     private final DiscountRepository discountRepository;
@@ -100,6 +111,15 @@ public class ExportService {
         }
     }
 
+    public record EycaRejectionRowView(
+            String operation,
+            Long discountId,
+            String vendor,
+            Integer code,
+            String text
+    ) {
+    }
+
 
     private static final ZoneId ZONE_ID = ZoneId.systemDefault();
 
@@ -117,6 +137,12 @@ public class ExportService {
                                                                 "name_local",
                                                                 "text",
                                                                 "text_local",
+                                                                "terms_and_conditions",
+                                                                "terms_and_conditions_local",
+                                                                "instructions",
+                                                                "instructions_local",
+                                                                "brand_description",
+                                                                "brand_description_local",
                                                                 "email",
                                                                 "phone",
                                                                 "web",
@@ -176,6 +202,12 @@ public class ExportService {
                                                             "NAME_LOCAL",
                                                             "TEXT",
                                                             "TEXT_LOCAL",
+                                                            "TERMS_AND_CONDITIONS",
+                                                            "TERMS_AND_CONDITIONS_LOCAL",
+                                                            "INSTRUCTIONS",
+                                                            "INSTRUCTIONS_LOCAL",
+                                                            "BRAND_DESCRIPTION",
+                                                            "BRAND_DESCRIPTION_LOCAL",
                                                             "EMAIL",
                                                             "PHONE",
                                                             "WEB",
@@ -284,6 +316,12 @@ public class ExportService {
                                                      r.getNameLocal(),
                                                      r.getText(),
                                                      r.getTextLocal(),
+                                                     r.getTermsAndConditions(),
+                                                     r.getTermsAndConditionsLocal(),
+                                                     r.getInstructions(),
+                                                     r.getInstructionsLocal(),
+                                                     r.getBrandDescription(),
+                                                     r.getBrandDescriptionLocal(),
                                                      r.getEmail(),
                                                      r.getPhone(),
                                                      r.getWeb(),
@@ -349,6 +387,12 @@ public class ExportService {
                                                      r.getNameLocal(),
                                                      r.getText(),
                                                      r.getTextLocal(),
+                                                     r.getTermsAndConditions(),
+                                                     r.getTermsAndConditionsLocal(),
+                                                     r.getInstructions(),
+                                                     r.getInstructionsLocal(),
+                                                     r.getBrandDescription(),
+                                                     r.getBrandDescriptionLocal(),
                                                      r.getEmail(),
                                                      r.getPhone(),
                                                      r.getWeb(),
@@ -396,7 +440,8 @@ public class ExportService {
             emailNotificationFacade.notifyAdminForJobEyca(result.attachments(),
                                                           result.createCount(),
                                                           result.updateCount(),
-                                                          result.deleteCount());
+                                                          result.deleteCount(),
+                                                          result.rejections());
             log.info("sendDiscountsToEyca end success");
             if (!result.rowsToCreate().isEmpty() || !result.rowsToUpdate().isEmpty() ||
                 !result.rowsToDelete().isEmpty()) {
@@ -442,6 +487,11 @@ public class ExportService {
             log.info("EYCA_LOG_DELETE:");
             deleteDiscountsOnEyca(entitiesToDeleteOnEyca);
 
+            List<EycaRejectionRowView> rejections = new ArrayList<>(getRejections(OPERATION_CREATE,
+                                                                                   entitiesToCreateOnEyca));
+            rejections.addAll(getRejections(OPERATION_UPDATE, entitiesToUpdateOnEyca));
+            rejections.addAll(getRejections(OPERATION_DELETE, entitiesToDeleteOnEyca));
+
             List<Attachment> attachments = createAttachments(exportViewEntities,
                                                              entitiesToCreateOnEyca,
                                                              entitiesToUpdateOnEyca,
@@ -481,9 +531,10 @@ public class ExportService {
                                      rowsToCreate,
                                      rowsToUpdate,
                                      rowsToDelete,
+                                     rejections,
                                      null);
         } catch (Exception ex) {
-            return new EycaJobResult(List.of(), 0, 0, 0, List.of(), List.of(), List.of(), ex);
+            return new EycaJobResult(List.of(), 0, 0, 0, List.of(), List.of(), List.of(), List.of(), ex);
         }
     }
 
@@ -515,6 +566,7 @@ public class ExportService {
                                  List<EycaManualRowView> rowsToCreate,
                                  List<EycaManualRowView> rowsToUpdate,
                                  List<EycaManualRowView> rowsToDelete,
+                                 List<EycaRejectionRowView> rejections,
                                  Exception failure) {
     }
 
@@ -652,6 +704,7 @@ public class ExportService {
         */
 
         List<DiscountItemEyca> discountItemsEyca = getDiscountItemsOnEyca(response);
+        setCategoriesOnEyca(exportViewEntities, discountItemsEyca);
         discountItemsEyca.forEach(discountItemEyca -> {
             if (discountRepository.findByEycaUpdateId(discountItemEyca.getId()).isEmpty()) {
                 EycaDataExportViewEntity entityToDelete = new EycaDataExportViewEntity();
@@ -666,6 +719,27 @@ public class ExportService {
         });
 
 
+    }
+
+    void setCategoriesOnEyca(List<EycaDataExportViewEntity> exportViewEntities,
+                             List<DiscountItemEyca> discountItemsEyca) {
+        Map<String, List<String>> categoriesByEycaId = new HashMap<>();
+        for (DiscountItemEyca discountItemEyca : discountItemsEyca) {
+            if (discountItemEyca.getId() != null && discountItemEyca.getCategories() != null) {
+                categoriesByEycaId.put(discountItemEyca.getId(),
+                                       discountItemEyca.getCategories()
+                                                       .stream()
+                                                       .map(CategoryEyca::getId)
+                                                       .filter(Objects::nonNull)
+                                                       .toList());
+            }
+        }
+        for (EycaDataExportViewEntity viewItem : exportViewEntities) {
+            List<String> categoriesOnEyca = categoriesByEycaId.get(viewItem.getEycaUpdateId());
+            if (categoriesOnEyca != null) {
+                viewItem.setEycaCategories(categoriesOnEyca);
+            }
+        }
     }
 
     public List<DiscountItemEyca> getDiscountItemsOnEyca(DiscountResponseEyca response) {
@@ -731,7 +805,16 @@ public class ExportService {
 
 
     private List<DataExportEycaWrapper<UpdateDiscountRequestEyca>> getWrappersToUpdateOnEyca(List<EycaDataExportViewEntity> exportViewEntities) {
-        return updateOnEycaStream(exportViewEntities).map(updateDataExportEycaConverter::toDto).toList();
+
+        List<DataExportEycaWrapper<UpdateDiscountRequestEyca>> wrappers = new ArrayList<>();
+        for (EycaDataExportViewEntity entity : updateOnEycaStream(exportViewEntities).toList()) {
+            try {
+                wrappers.add(updateDataExportEycaConverter.toDto(entity));
+            } catch (IllegalArgumentException e) {
+                log.error("UPDATE skipped for discountId {}: invalid EYCA code - {}", entity.getDiscountId(), e.getMessage());
+            }
+        }
+        return wrappers;
     }
 
     private List<DataExportEycaWrapper<CreateDiscountRequestEyca>> getWrappersToCreateOnEyca(List<EycaDataExportViewEntity> exportViewEntities) {
@@ -781,7 +864,7 @@ public class ExportService {
 
         log.info("Creating new discount on EYCA...");
 
-        exportEycaList.forEach(exportEycaWrapper -> {
+        for (DataExportEycaWrapper<CreateDiscountRequestEyca> exportEycaWrapper : exportEycaList) {
             CreateDiscountRequestEyca exportEyca = exportEycaWrapper.getDataExportEyca();
 
             log.info("CREATE DataExportEyca: {}", CGNUtils.toJson(exportEyca));
@@ -807,14 +890,21 @@ public class ExportService {
                     discountRepository.save(entity);
                     exportEycaWrapper.setEycaUpdateId(die.getId());
                     exportEycaWrapper.setCcdbId(die.getCcdbId());
+                } else {
+                    eycaError(response).ifPresentOrElse(
+                            apiResponse -> markRejected(exportEycaWrapper, apiResponse.getCode(), apiResponse.getText()),
+                            () -> markRejected(exportEycaWrapper, null, NO_DISCOUNT_IN_EYCA_RESPONSE));
                 }
             } catch (HttpClientErrorException.TooManyRequests tmr) {
                 log.error("CREATE eycaApi.createDiscount rate limited, aborting sync: {}", tmr.getMessage());
                 throw tmr;
-            } catch (RestClientException | CGNException e) {
+            } catch (RestClientException rce) {
+                log.info("CREATE eycaApi.createDiscount Exception>>: {}", rce.getMessage());
+                markRejected(exportEycaWrapper, rce);
+            } catch (CGNException e) {
                 log.info("CREATE eycaApi.createDiscount Exception>>: {}", e.getMessage());
             }
-        });
+        }
     }
 
     private void updateDiscountsOnEyca(List<DataExportEycaWrapper<UpdateDiscountRequestEyca>> exportEycaList) {
@@ -827,7 +917,7 @@ public class ExportService {
 
         log.info("Updating old discount on EYCA...");
 
-        exportEycaList.forEach(exportEycaWrapper -> {
+        for (DataExportEycaWrapper<UpdateDiscountRequestEyca> exportEycaWrapper : exportEycaList) {
             UpdateDiscountRequestEyca exportEyca = exportEycaWrapper.getDataExportEyca();
 
             log.info("UPDATE UpdateDataExportEyca: {}", CGNUtils.toJson(exportEyca));
@@ -840,13 +930,18 @@ public class ExportService {
                     log.info("Update Response:");
                     log.info(response.toString());
                 }
+                eycaError(response).ifPresent(
+                        apiResponse -> markRejected(exportEycaWrapper, apiResponse.getCode(), apiResponse.getText()));
             } catch (HttpClientErrorException.TooManyRequests tmr) {
                 log.error("UPDATE eycaApi.updateDiscount rate limited, aborting sync: {}", tmr.getMessage());
                 throw tmr;
-            } catch (RestClientException | CGNException e) {
+            } catch (RestClientException rce) {
+                log.info("UPDATE eycaApi.updateDiscount Exception: {}", rce.getMessage());
+                markRejected(exportEycaWrapper, rce);
+            } catch (CGNException e) {
                 log.info("UPDATE eycaApi.updateDiscount Exception: {}", e.getMessage());
             }
-        });
+        }
     }
 
 
@@ -860,7 +955,7 @@ public class ExportService {
 
         log.info("Deleting discount on EYCA...");
 
-        exportEycaList.forEach(exportEycaWrapper -> {
+        for (DataExportEycaWrapper<IdRequestEyca> exportEycaWrapper : exportEycaList) {
             IdRequestEyca exportEyca = exportEycaWrapper.getDataExportEyca();
 
             log.info("DELETE DeleteDataExportEyca: {}", exportEyca.toString());
@@ -874,6 +969,8 @@ public class ExportService {
                     log.info("Delete Response:");
                     log.info(response.toString());
                 }
+                eycaDeleteError(response).ifPresent(
+                        apiResponse -> markRejected(exportEycaWrapper, apiResponse.getCode(), apiResponse.getText()));
 
                 String eycaUpdateId = exportEyca.getId();
                 DiscountEntity entity = discountRepository.findByEycaUpdateId(eycaUpdateId).orElse(null);
@@ -891,9 +988,61 @@ public class ExportService {
                 if (rce.getMessage()!=null &&
                     rce.getMessage().contains(HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase())) {
                     exportEycaWrapper.setToDeleteFromEycaAdmin(true);
+                } else {
+                    markRejected(exportEycaWrapper, rce);
                 }
             }
-        });
+        }
+    }
+
+    private static Optional<DiscountResponseApiResponseEyca> eycaError(DiscountResponseEyca response) {
+        return Optional.ofNullable(response)
+                       .map(DiscountResponseEyca::getApiResponse)
+                       .filter(apiResponse -> DiscountResponseApiResponseEyca.ErrorEnum.NUMBER_1.equals(apiResponse.getError()));
+    }
+
+    private static Optional<DeleteDiscountResponseApiResponseEyca> eycaDeleteError(DeleteDiscountResponseEyca response) {
+        return Optional.ofNullable(response)
+                       .map(DeleteDiscountResponseEyca::getApiResponse)
+                       .filter(apiResponse -> DeleteDiscountResponseApiResponseEyca.ErrorEnum.NUMBER_1.equals(apiResponse.getError()));
+    }
+
+    private static void markRejected(DataExportEycaWrapper<?> wrapper, RestClientException rce) {
+        if (rce instanceof HttpStatusCodeException statusException) {
+            JsonNode apiResponse = readApiResponse(statusException.getResponseBodyAsString());
+            JsonNode code = apiResponse.path("code");
+            String text = apiResponse.path("text").asText(statusException.getStatusCode() + " " +
+                                                         statusException.getStatusText());
+            Integer errorCode = code.isInt() ? Integer.valueOf(code.asInt()) : null;
+            markRejected(wrapper, errorCode, text);
+        } else {
+            markRejected(wrapper, null, rce.getMessage());
+        }
+    }
+
+    private static void markRejected(DataExportEycaWrapper<?> wrapper, Integer code, String text) {
+        wrapper.setEycaErrorCode(code);
+        wrapper.setEycaErrorText(Optional.ofNullable(text).orElse(EYCA_ERROR_WITHOUT_TEXT));
+    }
+
+    private static JsonNode readApiResponse(String body) {
+        try {
+            return OBJECT_MAPPER.readTree(body).path("api_response");
+        } catch (JsonProcessingException e) {
+            return MissingNode.getInstance();
+        }
+    }
+
+    private static List<EycaRejectionRowView> getRejections(String operation,
+                                                            List<? extends DataExportEycaWrapper<?>> wrappers) {
+        return wrappers.stream()
+                       .filter(wrapper -> wrapper.getEycaErrorText() != null)
+                       .map(wrapper -> new EycaRejectionRowView(operation,
+                                                                wrapper.getDiscountID(),
+                                                                wrapper.getVendor(),
+                                                                wrapper.getEycaErrorCode(),
+                                                                wrapper.getEycaErrorText()))
+                       .toList();
     }
 
     private final BiFunction<AgreementEntity, Optional<DiscountEntity>, String[]> agreementWithProfileAndDiscountToStringArray = (agreement, maybeDiscount) -> new String[]{

@@ -57,6 +57,13 @@ public class DataExportEycaWrapperConverter
         dataExport.setName(entity.getName());
         dataExport.setNameLocal(entity.getNameLocal());
         dataExport.setTextLocal(entity.getTextLocal());
+        dataExport.setTermsAndConditions(entity.getTermsAndConditions());
+        dataExport.setTermsAndConditionsLocal(entity.getTermsAndConditionsLocal());
+        dataExport.setInstructions(entity.getInstructions());
+        dataExport.setInstructionsLocal(entity.getInstructionsLocal());
+        dataExport.setBrandDescription(entity.getBrandDescription());
+        dataExport.setBrandDescriptionLocal(entity.getBrandDescriptionLocal());
+        dataExport.setExpiryDate(entity.getEndDate());
         dataExport.setWeb(entity.getWeb());
         if (!StringUtils.isEmpty(entity.getTags())) {
             dataExport.setPlusTags(Arrays.stream(entity.getTags().split(",")).map(TagCodeEyca::fromValue).toList());

@@ -77,7 +77,8 @@ class ExportServiceTransactionBoundaryTest {
         inOrder.verify(emailNotificationFacade).notifyAdminForJobEyca(anyList(),
                                                                       anyInt(),
                                                                       anyInt(),
-                                                                      anyInt());
+                                                                      anyInt(),
+                                                                      anyList());
         verify(emailNotificationFacade, never()).notifyAdminForJobEycaFailure(anyString());
     }
 
@@ -87,7 +88,7 @@ class ExportServiceTransactionBoundaryTest {
 
         exportService.sendDiscountsToEyca();
 
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt(), any());
         verify(emailNotificationFacade, never()).notifyEycaAdmin(anyList(), anyList(), anyList());
         verify(emailNotificationFacade, never()).notifyAdminForJobEycaFailure(anyString());
     }
@@ -107,7 +108,8 @@ class ExportServiceTransactionBoundaryTest {
         inOrder.verify(emailNotificationFacade).notifyAdminForJobEyca(anyList(),
                                                                       anyInt(),
                                                                       anyInt(),
-                                                                      anyInt());
+                                                                      anyInt(),
+                                                                      anyList());
         inOrder.verify(emailNotificationFacade).notifyEycaAdmin(anyList(), anyList(), anyList());
         verify(emailNotificationFacade, never()).notifyAdminForJobEycaFailure(anyString());
     }
@@ -125,7 +127,7 @@ class ExportServiceTransactionBoundaryTest {
         exportService.sendDiscountsToEyca();
 
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt(), any());
         verify(emailNotificationFacade, never()).notifyEycaAdmin(anyList(), anyList(), anyList());
     }
 
@@ -139,7 +141,7 @@ class ExportServiceTransactionBoundaryTest {
         var inOrder = inOrder(transactionManager, emailNotificationFacade);
         inOrder.verify(transactionManager).commit(any(TransactionStatus.class));
         inOrder.verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt(), any());
     }
 
     private static List<EycaDataExportViewEntity> staticCodeCreateRow() {

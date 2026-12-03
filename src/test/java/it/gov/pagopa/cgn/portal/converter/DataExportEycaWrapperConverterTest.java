@@ -7,6 +7,8 @@ import it.gov.pagopa.cgnonboardingportal.eycadataexport.model.CreateDiscountRequ
 import it.gov.pagopa.cgnonboardingportal.eycadataexport.model.TagCodeEyca;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
+import java.time.Month;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,6 +37,28 @@ class DataExportEycaWrapperConverterTest {
         entity.setCategories("XX");
 
         assertThrows(IllegalArgumentException.class, () -> converter.toDto(entity));
+    }
+
+    @Test
+    void toDto_mapsEyca23ContentFieldsAndExpiryDate() {
+        EycaDataExportViewEntity entity = TestUtils.getEycaDataExportForCreate().getFirst();
+        entity.setTermsAndConditions("terms_en");
+        entity.setTermsAndConditionsLocal("terms_it");
+        entity.setInstructions("instructions_en");
+        entity.setInstructionsLocal("instructions_it");
+        entity.setBrandDescription("brand_en");
+        entity.setBrandDescriptionLocal("brand_it");
+        entity.setEndDate(LocalDate.of(2027, Month.APRIL, 30));
+
+        CreateDiscountRequestEyca request = converter.toDto(entity).getDataExportEyca();
+
+        assertEquals("terms_en", request.getTermsAndConditions());
+        assertEquals("terms_it", request.getTermsAndConditionsLocal());
+        assertEquals("instructions_en", request.getInstructions());
+        assertEquals("instructions_it", request.getInstructionsLocal());
+        assertEquals("brand_en", request.getBrandDescription());
+        assertEquals("brand_it", request.getBrandDescriptionLocal());
+        assertEquals(LocalDate.of(2027, Month.APRIL, 30), request.getExpiryDate());
     }
 
     @Test

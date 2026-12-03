@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.quartz.JobExecutionContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpHeaders;
@@ -43,6 +44,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 
 import javax.mail.Message.RecipientType;
@@ -50,6 +53,7 @@ import javax.mail.MessagingException;
 import javax.mail.Session;
 import javax.mail.internet.InternetAddress;
 import javax.mail.internet.MimeMessage;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.Month;
 import java.util.*;
@@ -58,6 +62,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -69,6 +74,8 @@ import static org.mockito.Mockito.*;
 class EycaExportServiceTest
         extends IntegrationAbstractTest {
 
+    @Autowired
+    private ObjectMapper applicationObjectMapper;
 
     private EycaApi eycaApiMock;
     private EycaDataExportRepository eycaDataExportRepository;
@@ -246,6 +253,42 @@ class EycaExportServiceTest
         assertEquals("1234", body.path("id").asText());
         assertEquals(1, body.path("live").asInt());
         assertFalse(body.has("accessibility"));
+    }
+
+    @Test
+    void createRequest_serializedWithApplicationObjectMapper_hasAllMandatoryFieldsAndIsoExpiryDate() throws Exception {
+        EycaDataExportViewEntity entity = withEyca23ContentFields(TestUtils.getEycaDataExportForCreate().getFirst());
+
+        CreateDiscountRequestEyca request = new DataExportEycaWrapperConverter().toDto(entity).getDataExportEyca();
+        JsonNode body = applicationObjectMapper.readTree(applicationObjectMapper.writeValueAsString(request));
+
+        List.of("vendor", "name", "text", "brand_description", "instructions", "terms_and_conditions", "web")
+            .forEach(field -> assertFalse(body.path(field).asText().isBlank(), field));
+        assertEquals("2027-04-30", body.path("expiry_date").asText());
+    }
+
+    @Test
+    void updateRequest_serializedWithApplicationObjectMapper_hasIsoExpiryDate() throws Exception {
+        EycaDataExportViewEntity entity = withEyca23ContentFields(TestUtils.getEycaDataExportForUpdate().getFirst());
+        entity.setStartDate(LocalDate.of(2026, Month.JANUARY, 1));
+
+        UpdateDiscountRequestEyca request = new UpdateDataExportEycaWrapperConverter().toDto(entity)
+                                                                                      .getDataExportEyca();
+        JsonNode body = applicationObjectMapper.readTree(applicationObjectMapper.writeValueAsString(request));
+
+        assertEquals("2027-04-30", body.path("expiry_date").asText());
+        assertEquals("instructions_en", body.path("instructions").asText());
+    }
+
+    private EycaDataExportViewEntity withEyca23ContentFields(EycaDataExportViewEntity entity) {
+        entity.setTermsAndConditions("terms_en");
+        entity.setTermsAndConditionsLocal("terms_it");
+        entity.setInstructions("instructions_en");
+        entity.setInstructionsLocal("instructions_it");
+        entity.setBrandDescription("brand_en");
+        entity.setBrandDescriptionLocal("brand_it");
+        entity.setEndDate(LocalDate.of(2027, Month.APRIL, 30));
+        return entity;
     }
 
     @Test
@@ -601,7 +644,7 @@ class EycaExportServiceTest
         verify(eycaExportServiceMock, never()).searchDiscount(any(), anyString(), anyBoolean());
         verify(eycaExportServiceMock, never()).createDiscount(any(), anyString());
         verify(emailNotificationFacade, times(1)).notifyAdminForJobEycaFailure(contains("EycaAuthenticationException"));
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(anyList(), anyInt(), anyInt(), anyInt());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(anyList(), anyInt(), anyInt(), anyInt(), anyList());
     }
 
     @Test
@@ -829,7 +872,7 @@ class EycaExportServiceTest
         verify(eycaExportServiceMock, never()).listDiscounts(any(), any(), any());
         verify(eycaExportServiceMock, never()).createDiscount(any(), any());
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -843,7 +886,7 @@ class EycaExportServiceTest
         verify(eycaExportServiceMock, never()).createDiscount(any(), any());
         verify(eycaExportServiceMock, never()).deleteDiscount(any(), any());
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -859,7 +902,7 @@ class EycaExportServiceTest
 
         verify(discountRepository, never()).save(any(DiscountEntity.class));
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -874,7 +917,7 @@ class EycaExportServiceTest
         exportService.sendDiscountsToEyca();
 
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -888,7 +931,7 @@ class EycaExportServiceTest
         verify(eycaExportServiceMock, times(1)).deleteDiscount(any(), any());
         verify(discountRepository, never()).save(any(DiscountEntity.class));
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -902,7 +945,7 @@ class EycaExportServiceTest
 
         verify(eycaExportServiceMock, never()).listDiscounts(any(), any(), any());
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -917,7 +960,7 @@ class EycaExportServiceTest
         exportService.sendDiscountsToEyca();
 
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -932,7 +975,7 @@ class EycaExportServiceTest
         exportService.sendDiscountsToEyca();
 
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -945,7 +988,7 @@ class EycaExportServiceTest
 
         verify(eycaExportServiceMock, times(1)).deleteDiscount(any(), any());
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
     }
 
     private static EycaRateLimitInterruptedException interruptedWait() {
@@ -1031,8 +1074,23 @@ class EycaExportServiceTest
 
     @Test
     void testBuildCsv_shouldReturnNotEmptyResource() {
-        ByteArrayResource resource = exportService.buildEycaCsv(TestUtils.getEycaDataExportViewEntityListFromCSV());
-        Assertions.assertEquals(106411, resource.getByteArray().length);
+        List<EycaDataExportViewEntity> entities = TestUtils.getEycaDataExportViewEntityListFromCSV();
+        ByteArrayResource resource = exportService.buildEycaCsv(entities);
+
+        String[] lines = new String(resource.getByteArray(), StandardCharsets.UTF_8).split("\r\n");
+        assertTrue(lines[0].contains("text_local;terms_and_conditions;terms_and_conditions_local;instructions;" +
+                                     "instructions_local;brand_description;brand_description_local;email"));
+        assertEquals(entities.size() + 1, lines.length);
+    }
+
+    @Test
+    void testBuildCsv_containsEyca23ContentFields() {
+        EycaDataExportViewEntity entity = withEyca23ContentFields(TestUtils.getEycaDataExportForCreate().getFirst());
+
+        ByteArrayResource resource = exportService.buildEycaCsv(List.of(entity));
+
+        String[] lines = new String(resource.getByteArray(), StandardCharsets.UTF_8).split("\r\n");
+        assertTrue(lines[1].contains("terms_en;terms_it;instructions_en;instructions_it;brand_en;brand_it"));
     }
 
     @Test
@@ -1266,5 +1324,334 @@ class EycaExportServiceTest
                                                    updateData.getImageSourceWeb().equals("https://www.example.com/image.jpg")),
                 anyString()
         );
+    }
+
+    @Test
+    void setCategoriesOnEyca_setsCodesOnlyOnMatchingRows() {
+        DiscountItemEyca withCategories = discountItemOnEyca("eyca-1", "HB", "SP", null);
+        DiscountItemEyca withoutId = discountItemOnEyca(null, "LR");
+        DiscountItemEyca withoutCategories = new DiscountItemEyca();
+        withoutCategories.setId("eyca-3");
+        withoutCategories.setCategories(null);
+
+        EycaDataExportViewEntity matchingRow = new EycaDataExportViewEntity();
+        matchingRow.setEycaUpdateId("eyca-1");
+        EycaDataExportViewEntity rowWithoutCategoriesOnEyca = new EycaDataExportViewEntity();
+        rowWithoutCategoriesOnEyca.setEycaUpdateId("eyca-3");
+        EycaDataExportViewEntity rowNotOnEyca = new EycaDataExportViewEntity();
+        rowNotOnEyca.setEycaUpdateId("other");
+
+        exportService.setCategoriesOnEyca(List.of(matchingRow, rowWithoutCategoriesOnEyca, rowNotOnEyca),
+                                          List.of(withCategories, withoutId, withoutCategories));
+
+        assertEquals(List.of("HB", "SP"), matchingRow.getEycaCategories());
+        assertNull(rowWithoutCategoriesOnEyca.getEycaCategories());
+        assertNull(rowNotOnEyca.getEycaCategories());
+    }
+
+    @Test
+    void sendUpdateEycaDiscounts_CategoriesOnEyca_SendsAddedAndRemovedCodes() {
+        initMockitoPreconditions();
+
+        EycaDataExportViewEntity entity = updatableEntity(1L, "test-update-id-001", "HB,HE");
+        when(eycaDataExportRepository.findAll()).thenReturn(new ArrayList<>(List.of(entity)));
+        when(discountRepository.findByEycaUpdateId("test-update-id-001"))
+               .thenReturn(Optional.of(TestUtils.createSampleDiscountEntity(agreement)));
+        when(eycaExportServiceMock.listDiscounts(anyInt(), anyInt(), anyString()))
+               .thenReturn(listResponseWith(discountItemOnEyca("test-update-id-001", "HB", "SP")));
+        when(eycaExportServiceMock.searchDiscount(any(SearchDiscountRequestEyca.class), anyString(), any(Boolean.class)))
+               .thenReturn(TestUtils.getSearchApiResponseEyca());
+        when(eycaExportServiceMock.updateDiscount(any(UpdateDiscountRequestEyca.class), anyString()))
+               .thenReturn(TestUtils.getApiResponse());
+
+        exportService.sendDiscountsToEyca();
+
+        verify(eycaExportServiceMock, times(1)).updateDiscount(
+                argThat(updateData -> List.of(CategoryCodeEyca.HE).equals(updateData.getPlusCategories()) &&
+                                      List.of(CategoryCodeEyca.SP).equals(updateData.getMinusCategories())),
+                anyString());
+    }
+
+    @Test
+    void sendUpdateEycaDiscounts_InvalidCategory_SkipsOnlyThatDiscount() {
+        initMockitoPreconditions();
+
+        EycaDataExportViewEntity validEntity = updatableEntity(1L, "test-update-id-001", "SV");
+        EycaDataExportViewEntity invalidEntity = updatableEntity(2L, "test-update-id-002", "XX");
+        when(eycaDataExportRepository.findAll()).thenReturn(new ArrayList<>(List.of(validEntity, invalidEntity)));
+        when(eycaExportServiceMock.searchDiscount(any(SearchDiscountRequestEyca.class), anyString(), any(Boolean.class)))
+               .thenReturn(TestUtils.getSearchApiResponseEyca());
+        when(eycaExportServiceMock.updateDiscount(any(UpdateDiscountRequestEyca.class), anyString()))
+               .thenReturn(TestUtils.getApiResponse());
+
+        exportService.sendDiscountsToEyca();
+
+        verify(eycaExportServiceMock, times(1)).updateDiscount(any(UpdateDiscountRequestEyca.class), anyString());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEycaFailure(anyString());
+    }
+
+    private EycaDataExportViewEntity updatableEntity(Long id, String eycaUpdateId, String categories) {
+        EycaDataExportViewEntity entity = new EycaDataExportViewEntity();
+        entity.setId(id);
+        entity.setDiscountId(id);
+        entity.setEycaUpdateId(eycaUpdateId);
+        entity.setVendor("Test Vendor");
+        entity.setName("Test Discount");
+        entity.setCategories(categories);
+        entity.setLive("Y");
+        entity.setStartDate(LocalDate.of(2026, Month.JANUARY, 1));
+        entity.setEndDate(LocalDate.of(2026, Month.DECEMBER, 31));
+        return entity;
+    }
+
+    private DiscountItemEyca discountItemOnEyca(String id, String... categoryCodes) {
+        DiscountItemEyca item = new DiscountItemEyca();
+        item.setId(id);
+        List<CategoryEyca> categories = new ArrayList<>();
+        for (String code : categoryCodes) {
+            CategoryEyca category = new CategoryEyca();
+            category.setId(code);
+            categories.add(category);
+        }
+        item.setCategories(categories);
+        return item;
+    }
+
+    private DiscountResponseEyca listResponseWith(DiscountItemEyca item) {
+        DiscountResponseEyca response = TestUtils.getListApiResponseEycaEmpty();
+        response.getApiResponse().getData().setDiscount(List.of(item));
+        return response;
+    }
+
+    @Test
+    void sendCreateEycaDiscounts_ErrorInResponse_IsReportedWithEycaCodeAndText() {
+        prepareCreate();
+        when(eycaExportServiceMock.createDiscount(any(CreateDiscountRequestEyca.class), anyString()))
+               .thenReturn(eycaErrorResponse(103, "brand_description: missing."));
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_CREATE,
+                                                                        1L,
+                                                                        "vendor_0",
+                                                                        103,
+                                                                        "brand_description: missing.")));
+    }
+
+    @Test
+    void sendCreateEycaDiscounts_NoDiscountInResponse_IsReported() {
+        prepareCreate();
+        when(eycaExportServiceMock.createDiscount(any(CreateDiscountRequestEyca.class), anyString()))
+               .thenReturn(TestUtils.getListApiResponseEycaEmpty());
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_CREATE,
+                                                                        1L,
+                                                                        "vendor_0",
+                                                                        null,
+                                                                        ExportService.NO_DISCOUNT_IN_EYCA_RESPONSE)));
+    }
+
+    @Test
+    void sendCreateEycaDiscounts_BadRequest_IsReportedWithCodeAndTextFromBody() {
+        prepareCreate();
+        when(eycaExportServiceMock.createDiscount(any(CreateDiscountRequestEyca.class), anyString()))
+               .thenThrow(badRequest("{\"api_response\":{\"code\":103,\"text\":\"web: missing.\",\"error\":1}}"));
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_CREATE,
+                                                                        1L,
+                                                                        "vendor_0",
+                                                                        103,
+                                                                        "web: missing.")));
+    }
+
+    @Test
+    void sendCreateEycaDiscounts_ServerError_IsReportedWithHttpStatus() {
+        prepareCreate();
+        when(eycaExportServiceMock.createDiscount(any(CreateDiscountRequestEyca.class), anyString()))
+               .thenThrow(HttpServerErrorException.create(HttpStatus.INTERNAL_SERVER_ERROR,
+                                                          "Internal Server Error",
+                                                          new HttpHeaders(),
+                                                          "not json".getBytes(StandardCharsets.UTF_8),
+                                                          StandardCharsets.UTF_8));
+
+        exportService.sendDiscountsToEyca();
+
+        verify(emailNotificationFacade).notifyAdminForJobEyca(anyList(), anyInt(), anyInt(), anyInt(), argThat(
+                rejections -> rejections.size() == 1 && rejections.getFirst().code() == null &&
+                              rejections.getFirst().text().startsWith("500")));
+    }
+
+    @Test
+    void sendCreateEycaDiscounts_ConnectionError_IsReportedWithMessage() {
+        prepareCreate();
+        when(eycaExportServiceMock.createDiscount(any(CreateDiscountRequestEyca.class), anyString()))
+               .thenThrow(new ResourceAccessException("I/O error on POST request"));
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_CREATE,
+                                                                        1L,
+                                                                        "vendor_0",
+                                                                        null,
+                                                                        "I/O error on POST request")));
+    }
+
+    @Test
+    void sendUpdateEycaDiscounts_ErrorWithoutText_IsReportedWithDefaultText() {
+        prepareUpdate();
+        when(eycaExportServiceMock.updateDiscount(any(UpdateDiscountRequestEyca.class), anyString()))
+               .thenReturn(eycaErrorResponse(5, null));
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_UPDATE,
+                                                                        1L,
+                                                                        "Test Vendor",
+                                                                        5,
+                                                                        ExportService.EYCA_ERROR_WITHOUT_TEXT)));
+    }
+
+    @Test
+    void sendUpdateEycaDiscounts_BadRequestWithoutApiResponse_IsReportedWithHttpStatus() {
+        prepareUpdate();
+        when(eycaExportServiceMock.updateDiscount(any(UpdateDiscountRequestEyca.class), anyString()))
+               .thenThrow(badRequest("{}"));
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_UPDATE,
+                                                                        1L,
+                                                                        "Test Vendor",
+                                                                        null,
+                                                                        "400 BAD_REQUEST Bad Request")));
+    }
+
+    @Test
+    void sendUpdateEycaDiscounts_CgnException_IsNotReportedAsEycaRejection() {
+        prepareUpdate();
+        when(eycaExportServiceMock.updateDiscount(any(UpdateDiscountRequestEyca.class), anyString()))
+               .thenThrow(new CGNException("internal error"));
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEycaFailure(anyString());
+    }
+
+    @Test
+    void sendUpdateEycaDiscounts_Success_ReportsNoRejections() {
+        prepareUpdate();
+        when(eycaExportServiceMock.updateDiscount(any(UpdateDiscountRequestEyca.class), anyString()))
+               .thenReturn(TestUtils.getApiResponse());
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of());
+    }
+
+    @Test
+    void sendDeleteEycaDiscounts_ErrorInResponse_IsReported() {
+        prepareDelete();
+        DeleteDiscountResponseApiResponseEyca apiResponse = new DeleteDiscountResponseApiResponseEyca();
+        apiResponse.setError(DeleteDiscountResponseApiResponseEyca.ErrorEnum.NUMBER_1);
+        apiResponse.setCode(104);
+        apiResponse.setText("discount not found");
+        DeleteDiscountResponseEyca response = new DeleteDiscountResponseEyca();
+        response.setApiResponse(apiResponse);
+        when(eycaExportServiceMock.deleteDiscount(any(IdRequestEyca.class), anyString())).thenReturn(response);
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_DELETE,
+                                                                        7L,
+                                                                        "Test Vendor",
+                                                                        104,
+                                                                        "discount not found")));
+    }
+
+    @Test
+    void sendDeleteEycaDiscounts_BadRequest_IsReported() {
+        prepareDelete();
+        when(eycaExportServiceMock.deleteDiscount(any(IdRequestEyca.class), anyString()))
+               .thenThrow(badRequest("{\"api_response\":{\"code\":5,\"text\":\"invalid id\",\"error\":1}}"));
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_DELETE,
+                                                                        7L,
+                                                                        "Test Vendor",
+                                                                        5,
+                                                                        "invalid id")));
+    }
+
+    @Test
+    void sendDeleteEycaDiscounts_ServerError_GoesToEycaAdminNotToRejections() {
+        prepareDelete();
+        when(eycaExportServiceMock.deleteDiscount(any(IdRequestEyca.class), anyString()))
+               .thenThrow(HttpServerErrorException.create(HttpStatus.INTERNAL_SERVER_ERROR,
+                                                          "Internal Server Error",
+                                                          new HttpHeaders(),
+                                                          new byte[0],
+                                                          StandardCharsets.UTF_8));
+
+        exportService.sendDiscountsToEyca();
+
+        verifyRejections(List.of());
+    }
+
+    private void prepareCreate() {
+        initMockitoPreconditions();
+        DiscountEntity discountEntity = TestUtils.createSampleDiscountEntity(agreement);
+        discountEntity.setId(1L);
+        when(eycaDataExportRepository.findAll())
+               .thenReturn(new ArrayList<>(List.of(TestUtils.getEycaDataExportForCreate().getFirst())));
+        when(discountRepository.findById(1L)).thenReturn(Optional.of(discountEntity));
+        when(eycaExportServiceMock.listDiscounts(anyInt(), anyInt(), anyString()))
+               .thenReturn(TestUtils.getListApiResponseEycaEmpty());
+    }
+
+    private void prepareUpdate() {
+        initMockitoPreconditions();
+        when(eycaDataExportRepository.findAll())
+               .thenReturn(new ArrayList<>(List.of(updatableEntity(1L, "test-update-id-001", "SV"))));
+        when(eycaExportServiceMock.searchDiscount(any(SearchDiscountRequestEyca.class), anyString(), any(Boolean.class)))
+               .thenReturn(TestUtils.getSearchApiResponseEyca());
+    }
+
+    private void prepareDelete() {
+        initMockitoPreconditions();
+        EycaDataExportViewEntity entity = updatableEntity(7L, "test-delete-id-001", "SV");
+        entity.setLive("N");
+        when(eycaDataExportRepository.findAll()).thenReturn(new ArrayList<>(List.of(entity)));
+    }
+
+    private void verifyRejections(List<ExportService.EycaRejectionRowView> expected) {
+        verify(emailNotificationFacade).notifyAdminForJobEyca(anyList(),
+                                                              anyInt(),
+                                                              anyInt(),
+                                                              anyInt(),
+                                                              argThat(expected::equals));
+    }
+
+    private static DiscountResponseEyca eycaErrorResponse(Integer code, String text) {
+        DiscountResponseApiResponseEyca apiResponse = new DiscountResponseApiResponseEyca();
+        apiResponse.setError(DiscountResponseApiResponseEyca.ErrorEnum.NUMBER_1);
+        apiResponse.setCode(code);
+        apiResponse.setText(text);
+        DiscountResponseEyca response = new DiscountResponseEyca();
+        response.setApiResponse(apiResponse);
+        return response;
+    }
+
+    private static HttpClientErrorException badRequest(String body) {
+        return HttpClientErrorException.create(HttpStatus.BAD_REQUEST,
+                                               "Bad Request",
+                                               new HttpHeaders(),
+                                               body.getBytes(StandardCharsets.UTF_8),
+                                               StandardCharsets.UTF_8);
     }
 }

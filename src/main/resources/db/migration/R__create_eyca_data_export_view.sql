@@ -13,29 +13,40 @@ SELECT
     d.start_date as "start_date",
     d.end_date as "end_date",
     d.name as "name_local",
-    CONCAT_WS(
-        ' - ',
-        NULLIF(TRIM(d.description_en), ''),
-        NULLIF(TRIM(d.condition_en), ''),
-        (
-            CASE
-                WHEN p.discount_code_type IS NULL THEN 'To access the discount, show your EYCA card at the point of sale.'
-            END
-        )
-    ) as "text",
-    CONCAT_WS(
-        ' - ',
-        NULLIF(TRIM(d.description), ''),
-        NULLIF(TRIM(d.condition), ''),
-        (
-            CASE
-                WHEN p.discount_code_type IS NULL THEN 'Per accedere all''agevolazione, mostra la tua carta EYCA presso il punto vendita.'
-            END
-        )
-    ) as "text_local",
+    COALESCE(NULLIF(NULLIF(TRIM(d.description_en), ''), '-'), d.name_en) as "text",
+    COALESCE(NULLIF(NULLIF(TRIM(d.description), ''), '-'), d.name) as "text_local",
+    COALESCE(
+        NULLIF(NULLIF(TRIM(d.condition_en), ''), '-'),
+        'Valid until ' || to_char(d.end_date, 'YYYY-MM-DD') || '.'
+    ) as "terms_and_conditions",
+    COALESCE(
+        NULLIF(NULLIF(TRIM(d.condition), ''), '-'),
+        'Valido fino al ' || to_char(d.end_date, 'DD/MM/YYYY') || '.'
+    ) as "terms_and_conditions_local",
+    (
+        CASE
+            WHEN p.discount_code_type IS NULL THEN 'Show your EYCA card at the point of sale.'
+            WHEN p.discount_code_type IN ('STATIC', 'BUCKET') THEN 'Log in with your EYCA card to retrieve the discount code, then use it on the partner''s website.'
+            WHEN p.discount_code_type = 'LANDINGPAGE' THEN 'Log in with your EYCA card to retrieve the link to the partner''s offer.'
+            ELSE 'Show your EYCA card at the point of sale.'
+        END
+    ) as "instructions",
+    (
+        CASE
+            WHEN p.discount_code_type IS NULL THEN 'Per accedere all''agevolazione, mostra la tua carta EYCA presso il punto vendita.'
+            WHEN p.discount_code_type IN ('STATIC', 'BUCKET') THEN 'Accedi con la tua carta EYCA per recuperare il codice sconto, poi usalo sul sito del partner.'
+            WHEN p.discount_code_type = 'LANDINGPAGE' THEN 'Accedi con la tua carta EYCA per recuperare il link all''offerta del partner.'
+            ELSE 'Per accedere all''agevolazione, mostra la tua carta EYCA presso il punto vendita.'
+        END
+    ) as "instructions_local",
+    COALESCE(
+        NULLIF(NULLIF(TRIM(p.description_en), ''), '-'),
+        'Partner of Carta Giovani Nazionale, the Italian youth card.'
+    ) as "brand_description",
+    p.description as "brand_description_local",
     '' as "email",
     '' as "phone",
-    p.website_url as "web",
+    COALESCE(NULLIF(TRIM(p.website_url), ''), '-') as "web",
     '' as "tags",
     COALESCE((SELECT param_value FROM param WHERE param_group = 'SEND_DISCOUNTS_EYCA_JOB' AND param_key = 'prefix_image_source__web'), '') || ag.image_url as "image",
 	l.live as "live",
@@ -80,7 +91,7 @@ SELECT
     INNER JOIN (
         select
             dpc.discount_fk,
-            array_agg(eyca_map.eyca_cat) as categories
+            array_agg(DISTINCT eyca_map.eyca_cat ORDER BY eyca_map.eyca_cat) as categories
         from
             discount_product_category dpc
             INNER JOIN (
@@ -90,15 +101,24 @@ SELECT
                     (
                         VALUES
                             ('BANKING_SERVICES', 'SV'),
+                            ('CULTURE_AND_ENTERTAINMENT', 'CU'),
+                            ('CULTURE_AND_ENTERTAINMENT', 'ET'),
+                            ('CULTURE_AND_ENTERTAINMENT', 'FS'),
+                            ('CULTURE_AND_ENTERTAINMENT', 'FD'),
                             ('CULTURE_AND_ENTERTAINMENT', 'GO'),
+                            ('HEALTH', 'HE'),
                             ('HEALTH', 'HB'),
                             ('HOME', 'SV'),
+                            ('HOME', 'SH'),
+                            ('JOB_OFFERS', 'LR'),
                             ('JOB_OFFERS', 'SV'),
                             ('LEARNING', 'LR'),
                             ('SPORTS', 'SP'),
                             ('SUSTAINABLE_MOBILITY', 'TT'),
                             ('TELEPHONY_AND_INTERNET', 'SV'),
-                            ('TRAVELLING', 'TT')
+                            ('TELEPHONY_AND_INTERNET', 'SH'),
+                            ('TRAVELLING', 'TT'),
+                            ('TRAVELLING', 'HT')
                     ) AS ec (cat, eyca_cat)
             ) eyca_map ON eyca_map.cat = dpc.product_category :: text
         group by

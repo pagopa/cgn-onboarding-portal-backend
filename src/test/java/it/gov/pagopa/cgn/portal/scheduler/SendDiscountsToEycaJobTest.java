@@ -51,7 +51,8 @@ class SendDiscountsToEycaJobTest extends IntegrationAbstractTest {
                 Collections.emptyList(),
                 entitiesToCreateOnEyca,
                 entitiesToUpdateOnEyca,
-                entitiesToDeleteOnEyca
+                entitiesToDeleteOnEyca,
+                Collections.emptyList()
         );
 
         Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
