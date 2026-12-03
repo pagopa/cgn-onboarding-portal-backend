@@ -37,6 +37,10 @@ public class DataExportEycaWrapper<T> {
     private Boolean toDeleteFromEycaAdmin = false;
     @JsonIgnore
     private String ccdbId;
+    @JsonIgnore
+    private Integer eycaErrorCode;
+    @JsonIgnore
+    private String eycaErrorText;
 
     @ToString.Exclude
     private T dataExportEyca;

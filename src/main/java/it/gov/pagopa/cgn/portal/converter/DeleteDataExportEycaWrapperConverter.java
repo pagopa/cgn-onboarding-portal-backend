@@ -36,6 +36,7 @@ public class DeleteDataExportEycaWrapperConverter
 
         DataExportEycaWrapper<IdRequestEyca> dto = new DataExportEycaWrapper<>(deleteDataExport);
         dto.setEycaUpdateId(entity.getEycaUpdateId());
+        dto.setDiscountID(entity.getDiscountId());
         dto.setVendor(entity.getVendor());
 
         dto.setStartDate(entity.getStartDate() != null

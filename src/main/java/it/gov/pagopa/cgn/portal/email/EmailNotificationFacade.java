@@ -372,12 +372,14 @@ public class EmailNotificationFacade {
     public void notifyAdminForJobEyca(List<Attachment> attachments,
                                       Integer entitiesToCreateOnEyca,
                                       Integer entitiesToUpdateOnEyca,
-                                      Integer entitiesToDeleteOnEyca) {
+                                      Integer entitiesToDeleteOnEyca,
+                                      List<ExportService.EycaRejectionRowView> rejectedOnEyca) {
 
         var context = new Context();
         context.setVariable("entitiesToCreateOnEyca", entitiesToCreateOnEyca);
         context.setVariable("entitiesToUpdateOnEyca", entitiesToUpdateOnEyca);
         context.setVariable("entitiesToDeleteOnEyca", entitiesToDeleteOnEyca);
+        context.setVariable("rejectedOnEyca", rejectedOnEyca);
 
         var body = getTemplateHtml(TemplateEmail.SEND_DISCOUNTS_TO_EYCA, context);
 

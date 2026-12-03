@@ -84,6 +84,30 @@ class EmailTemplateTest
                    "Body should contain entitiesToUpdateOnEyca");
         assertTrue(body.contains(String.valueOf(entitiesToDeleteOnEyca)),
                    "Body should contain entitiesToDeleteOnEyca");
+        assertFalse(body.contains("Opportunità rifiutate da EYCA"), "Body should not contain the rejections table");
+    }
+
+    @Test
+    void bodyShouldContainRejectionsForSendDiscountsToEyca() {
+        Context ctx = new Context();
+        ctx.setVariable("entitiesToCreateOnEyca", 1);
+        ctx.setVariable("entitiesToUpdateOnEyca", 0);
+        ctx.setVariable("entitiesToDeleteOnEyca", 0);
+        ctx.setVariable("rejectedOnEyca",
+                        List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_CREATE,
+                                                                       42L,
+                                                                       "Vendor <test>",
+                                                                       103,
+                                                                       "brand_description: missing.")));
+
+        String body = htmlTemplateEngine.process(TemplateEmail.SEND_DISCOUNTS_TO_EYCA.getTemplateName(), ctx);
+
+        assertTrue(body.contains("Opportunità rifiutate da EYCA"));
+        assertTrue(body.contains(ExportService.OPERATION_CREATE));
+        assertTrue(body.contains("42"));
+        assertTrue(body.contains("Vendor &lt;test&gt;"));
+        assertTrue(body.contains("103"));
+        assertTrue(body.contains("brand_description: missing."));
     }
 
     @Test

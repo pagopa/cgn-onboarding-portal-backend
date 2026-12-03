@@ -23,11 +23,13 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -199,6 +201,10 @@ class BackofficeExportFacadeTest
         assertEquals(HttpStatus.OK, response.getStatusCode());
         Assertions.assertNotNull(response.getBody());
         assertEquals(2, CsvUtils.countCsvLines(response.getBody().getInputStream()));
+        String csv = new String(response.getBody().getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(csv.contains("TEXT_LOCAL;TERMS_AND_CONDITIONS;TERMS_AND_CONDITIONS_LOCAL;INSTRUCTIONS;" +
+                                "INSTRUCTIONS_LOCAL;BRAND_DESCRIPTION;BRAND_DESCRIPTION_LOCAL;EMAIL"));
+        assertTrue(csv.contains("discount_condition_en;discount_condition;"));
     }
 
     @Test

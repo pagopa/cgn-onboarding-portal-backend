@@ -7,6 +7,7 @@ import org.hibernate.annotations.Immutable;
 import javax.persistence.*;
 import javax.validation.constraints.Max;
 import java.time.LocalDate;
+import java.util.List;
 
 @ToString
 @Data
@@ -55,6 +56,24 @@ public class EycaDataExportViewEntity {
 
     @Column(name = "text_local")
     private String textLocal;
+
+    @Column(name = "terms_and_conditions")
+    private String termsAndConditions;
+
+    @Column(name = "terms_and_conditions_local")
+    private String termsAndConditionsLocal;
+
+    @Column(name = "instructions")
+    private String instructions;
+
+    @Column(name = "instructions_local")
+    private String instructionsLocal;
+
+    @Column(name = "brand_description")
+    private String brandDescription;
+
+    @Column(name = "brand_description_local")
+    private String brandDescriptionLocal;
 
     @Column(name = "email")
     private String email;
@@ -124,4 +143,7 @@ public class EycaDataExportViewEntity {
 
     @Transient
     private String ccdbId;
+
+    @Transient
+    private List<String> eycaCategories;
 }

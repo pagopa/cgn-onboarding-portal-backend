@@ -4,15 +4,30 @@ import it.gov.pagopa.cgn.portal.config.SpringContextHolder;
 import it.gov.pagopa.cgn.portal.enums.ChangeAuditOperationTypeEnum;
 import it.gov.pagopa.cgn.portal.enums.ChangeAuditSubjectTypeEnum;
 import it.gov.pagopa.cgn.portal.model.AgreementUserEntity;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.context.ApplicationContext;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Map;
 import java.util.Optional;
 
 class ChangeAuditEntityListenerTest {
+
+    private Object previousContext;
+
+    @BeforeEach
+    void saveSpringContext() {
+        previousContext = ReflectionTestUtils.getField(SpringContextHolder.class, "context");
+    }
+
+    @AfterEach
+    void restoreSpringContext() {
+        ReflectionTestUtils.setField(SpringContextHolder.class, "context", previousContext);
+    }
 
     @Test
     void Publish_ShouldIgnoreUnauditedEntitiesWithoutPublisherBeanLookup() {
