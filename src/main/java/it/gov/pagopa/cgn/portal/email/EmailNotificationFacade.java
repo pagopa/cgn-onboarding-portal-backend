@@ -373,13 +373,15 @@ public class EmailNotificationFacade {
                                       Integer entitiesToCreateOnEyca,
                                       Integer entitiesToUpdateOnEyca,
                                       Integer entitiesToDeleteOnEyca,
-                                      List<ExportService.EycaRejectionRowView> rejectedOnEyca) {
+                                      List<ExportService.EycaRejectionRowView> rejectedOnEyca,
+                                      List<ExportService.EycaSkippedImageRowView> imagesNotSentToEyca) {
 
         var context = new Context();
         context.setVariable("entitiesToCreateOnEyca", entitiesToCreateOnEyca);
         context.setVariable("entitiesToUpdateOnEyca", entitiesToUpdateOnEyca);
         context.setVariable("entitiesToDeleteOnEyca", entitiesToDeleteOnEyca);
         context.setVariable("rejectedOnEyca", rejectedOnEyca);
+        context.setVariable("imagesNotSentToEyca", imagesNotSentToEyca);
 
         var body = getTemplateHtml(TemplateEmail.SEND_DISCOUNTS_TO_EYCA, context);
 

@@ -78,6 +78,10 @@ public class ExportService {
     public static final String OPERATION_DELETE = "DELETE";
     static final String NO_DISCOUNT_IN_EYCA_RESPONSE = "No discount in the EYCA response";
     static final String EYCA_ERROR_WITHOUT_TEXT = "EYCA error without description";
+    static final int EYCA_LIST_PAGE_SIZE = 1000;
+    static final int EYCA_LIST_MAX_PAGES = 20;
+    static final long EYCA_IMAGE_MAX_BYTES = 1024L * 1024L;
+    static final String IMAGE_SIZE_NOT_AVAILABLE = "Dimensione dell'immagine non disponibile";
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final AgreementRepository agreementRepository;
@@ -90,6 +94,7 @@ public class ExportService {
     private final UpdateDataExportEycaWrapperConverter updateDataExportEycaConverter;
     private final DeleteDataExportEycaWrapperConverter deleteDataExportEycaConverter;
     private final EmailNotificationFacade emailNotificationFacade;
+    private final EycaImageSizeReader imageSizeReader;
     private final TransactionTemplate transactionTemplate;
 
     public record EycaManualRowView(
@@ -117,6 +122,13 @@ public class ExportService {
             String vendor,
             Integer code,
             String text
+    ) {
+    }
+
+    public record EycaSkippedImageRowView(
+            Long discountId,
+            String vendor,
+            String reason
     ) {
     }
 
@@ -255,6 +267,7 @@ public class ExportService {
                          UpdateDataExportEycaWrapperConverter updateDataExportEycaConverter,
                          DeleteDataExportEycaWrapperConverter deleteDataExportEycaConverter,
                          EmailNotificationFacade emailNotificationFacade,
+                         EycaImageSizeReader imageSizeReader,
                          PlatformTransactionManager transactionManager) {
         this.agreementRepository = agreementRepository;
         this.discountRepository = discountRepository;
@@ -265,6 +278,7 @@ public class ExportService {
         this.updateDataExportEycaConverter = updateDataExportEycaConverter;
         this.deleteDataExportEycaConverter = deleteDataExportEycaConverter;
         this.emailNotificationFacade = emailNotificationFacade;
+        this.imageSizeReader = imageSizeReader;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -441,7 +455,8 @@ public class ExportService {
                                                           result.createCount(),
                                                           result.updateCount(),
                                                           result.deleteCount(),
-                                                          result.rejections());
+                                                          result.rejections(),
+                                                          result.skippedImages());
             log.info("sendDiscountsToEyca end success");
             if (!result.rowsToCreate().isEmpty() || !result.rowsToUpdate().isEmpty() ||
                 !result.rowsToDelete().isEmpty()) {
@@ -466,6 +481,7 @@ public class ExportService {
 
             log.info("sendDiscountsToEyca start");
             List<EycaDataExportViewEntity> exportViewEntities = eycaDataExportRepository.findAll();
+            List<EycaSkippedImageRowView> skippedImages = skipOversizedImages(exportViewEntities);
 
             syncEycaUpdateIdOnEyca(exportViewEntities);
 
@@ -532,9 +548,10 @@ public class ExportService {
                                      rowsToUpdate,
                                      rowsToDelete,
                                      rejections,
+                                     skippedImages,
                                      null);
         } catch (Exception ex) {
-            return new EycaJobResult(List.of(), 0, 0, 0, List.of(), List.of(), List.of(), List.of(), ex);
+            return new EycaJobResult(List.of(), 0, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of(), ex);
         }
     }
 
@@ -567,6 +584,7 @@ public class ExportService {
                                  List<EycaManualRowView> rowsToUpdate,
                                  List<EycaManualRowView> rowsToDelete,
                                  List<EycaRejectionRowView> rejections,
+                                 List<EycaSkippedImageRowView> skippedImages,
                                  Exception failure) {
     }
 
@@ -655,7 +673,7 @@ public class ExportService {
 
         log.info("Searching discounts on EYCA for sync eycaUpdateId...");
 
-        exportEycaList.forEach(exportEyca -> {
+        for (SearchDiscountRequestEyca exportEyca : exportEycaList) {
 
             log.info("SEARCH SearchDataExportEyca: {}", exportEyca);
 
@@ -692,9 +710,7 @@ public class ExportService {
             } catch (RestClientException rce) {
                 log.info("SEARCH eycaApi.searchDiscount Exception: {}", rce.getMessage());
             }
-        });
-
-        DiscountResponseEyca response = eycaExportService.listDiscounts(1, 1000, JSON);
+        }
 
         log.info("Verifying that discounts to delete on Eyca...");
 
@@ -703,9 +719,9 @@ public class ExportService {
             Delete not occur here but after this sync, the viewEntity is only inserted on the exportViewEntities as to be deleted
         */
 
-        List<DiscountItemEyca> discountItemsEyca = getDiscountItemsOnEyca(response);
+        List<DiscountItemEyca> discountItemsEyca = listAllDiscountsOnEyca();
         setCategoriesOnEyca(exportViewEntities, discountItemsEyca);
-        discountItemsEyca.forEach(discountItemEyca -> {
+        for (DiscountItemEyca discountItemEyca : discountItemsEyca) {
             if (discountRepository.findByEycaUpdateId(discountItemEyca.getId()).isEmpty()) {
                 EycaDataExportViewEntity entityToDelete = new EycaDataExportViewEntity();
                 entityToDelete.setEycaUpdateId(discountItemEyca.getId());
@@ -716,9 +732,56 @@ public class ExportService {
                 entityToDelete.setCcdbId(discountItemEyca.getCcdbId());
                 exportViewEntities.add(entityToDelete);
             }
-        });
+        }
 
 
+    }
+
+    List<EycaSkippedImageRowView> skipOversizedImages(List<EycaDataExportViewEntity> exportViewEntities) {
+        Map<String, OptionalLong> sizeByImage = new HashMap<>();
+        List<EycaSkippedImageRowView> skippedImages = new ArrayList<>();
+        for (EycaDataExportViewEntity entity : exportViewEntities) {
+            String image = entity.getImage();
+            if (LIVE_YES.equalsIgnoreCase(entity.getLive()) && StringUtils.isNotBlank(image)) {
+                OptionalLong size = sizeByImage.computeIfAbsent(image, imageSizeReader::contentLength);
+                Optional<String> reason = imageSkipReason(size);
+                if (reason.isPresent()) {
+                    log.warn("EYCA image not sent for discountId {}: {}", entity.getDiscountId(), reason.get());
+                    entity.setImage(null);
+                    skippedImages.add(new EycaSkippedImageRowView(entity.getDiscountId(),
+                                                                  entity.getVendor(),
+                                                                  reason.get()));
+                }
+            }
+        }
+        return skippedImages;
+    }
+
+    private static Optional<String> imageSkipReason(OptionalLong size) {
+        if (size.isEmpty()) {
+            return Optional.of(IMAGE_SIZE_NOT_AVAILABLE);
+        }
+        if (size.getAsLong() > EYCA_IMAGE_MAX_BYTES) {
+            return Optional.of(String.format(Locale.ITALIAN,
+                                             "Immagine di %.1f MB, oltre il limite di 1 MB",
+                                             size.getAsLong() / (double) EYCA_IMAGE_MAX_BYTES));
+        }
+        return Optional.empty();
+    }
+
+    List<DiscountItemEyca> listAllDiscountsOnEyca() {
+        List<DiscountItemEyca> discountItemsEyca = new ArrayList<>();
+        for (int page = 1; page <= EYCA_LIST_MAX_PAGES; page++) {
+            List<DiscountItemEyca> pageItems = getDiscountItemsOnEyca(eycaExportService.listDiscounts(page,
+                                                                                                      EYCA_LIST_PAGE_SIZE,
+                                                                                                      JSON));
+            discountItemsEyca.addAll(pageItems);
+            if (pageItems.size() < EYCA_LIST_PAGE_SIZE) {
+                return discountItemsEyca;
+            }
+        }
+        log.warn("EYCA list_discount: stopped after {} pages of {} discounts", EYCA_LIST_MAX_PAGES, EYCA_LIST_PAGE_SIZE);
+        return discountItemsEyca;
     }
 
     void setCategoriesOnEyca(List<EycaDataExportViewEntity> exportViewEntities,
@@ -988,9 +1051,8 @@ public class ExportService {
                 if (rce.getMessage()!=null &&
                     rce.getMessage().contains(HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase())) {
                     exportEycaWrapper.setToDeleteFromEycaAdmin(true);
-                } else {
-                    markRejected(exportEycaWrapper, rce);
                 }
+                markRejected(exportEycaWrapper, rce);
             }
         }
     }

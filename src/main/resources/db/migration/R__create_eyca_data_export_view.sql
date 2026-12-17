@@ -46,7 +46,13 @@ SELECT
     p.description as "brand_description_local",
     '' as "email",
     '' as "phone",
-    COALESCE(NULLIF(TRIM(p.website_url), ''), '-') as "web",
+    CASE
+        WHEN NULLIF(TRIM(p.website_url), '') IS NULL
+            THEN (SELECT param_value FROM param WHERE param_group = 'SEND_DISCOUNTS_EYCA_JOB' AND param_key = 'fallback_web')
+        WHEN TRIM(p.website_url) ~* '^https?://'
+            THEN TRIM(p.website_url)
+        ELSE 'https://' || TRIM(p.website_url)
+    END as "web",
     '' as "tags",
     COALESCE((SELECT param_value FROM param WHERE param_group = 'SEND_DISCOUNTS_EYCA_JOB' AND param_key = 'prefix_image_source__web'), '') || ag.image_url as "image",
 	l.live as "live",

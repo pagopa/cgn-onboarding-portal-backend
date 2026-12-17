@@ -223,18 +223,48 @@ class EycaDataExportViewTest extends IntegrationAbstractTest {
     }
 
     @Test
-    void eycaDataExportView_missingWebsite_usesDash() {
+    void eycaDataExportView_missingWebsite_usesFallbackFromParamTable() {
+        EycaDataExportViewEntity row = findExportRowWithWebsite(null);
+
+        assertEquals(fallbackWeb(), row.getWeb());
+    }
+
+    @Test
+    void eycaDataExportView_blankWebsite_usesFallbackFromParamTable() {
+        EycaDataExportViewEntity row = findExportRowWithWebsite("   ");
+
+        assertEquals(fallbackWeb(), row.getWeb());
+    }
+
+    @Test
+    void eycaDataExportView_websiteWithoutScheme_getsHttps() {
+        EycaDataExportViewEntity row = findExportRowWithWebsite(" www.example.org ");
+
+        assertEquals("https://www.example.org", row.getWeb());
+    }
+
+    @Test
+    void eycaDataExportView_websiteWithHttpScheme_isKept() {
+        EycaDataExportViewEntity row = findExportRowWithWebsite("http://example.org");
+
+        assertEquals("http://example.org", row.getWeb());
+    }
+
+    private EycaDataExportViewEntity findExportRowWithWebsite(String websiteUrl) {
         AgreementEntity agreement = agreementService.createAgreementIfNotExists(TestUtils.FAKE_ID,
                                                                                 EntityType.PRIVATE,
                                                                                 TestUtils.FAKE_ORGANIZATION_NAME);
         ProfileEntity profile = TestUtils.createSampleProfileEntity(agreement, SalesChannelEnum.OFFLINE, null);
-        profile.setWebsiteUrl(null);
+        profile.setWebsiteUrl(websiteUrl);
         profileService.createProfile(profile, agreement.getId());
         DiscountEntity discount = saveVisibleDiscount(TestUtils.createSampleDiscountEntity(agreement));
+        return findExportRow(discount);
+    }
 
-        EycaDataExportViewEntity row = findExportRow(discount);
-
-        assertEquals("-", row.getWeb());
+    private String fallbackWeb() {
+        return paramRepository.findByParamGroupAndParamKey(ParamGroupEnum.SEND_DISCOUNTS_EYCA_JOB, "fallback_web")
+                              .orElseThrow(() -> new AssertionError("Param fallback_web should exist"))
+                              .getParamValue();
     }
 
     @Test

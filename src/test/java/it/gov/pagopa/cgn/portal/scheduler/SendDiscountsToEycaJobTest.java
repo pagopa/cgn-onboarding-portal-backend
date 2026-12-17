@@ -52,6 +52,7 @@ class SendDiscountsToEycaJobTest extends IntegrationAbstractTest {
                 entitiesToCreateOnEyca,
                 entitiesToUpdateOnEyca,
                 entitiesToDeleteOnEyca,
+                Collections.emptyList(),
                 Collections.emptyList()
         );
 

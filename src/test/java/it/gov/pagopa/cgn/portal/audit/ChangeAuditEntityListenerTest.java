@@ -8,12 +8,18 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Map;
 import java.util.Optional;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ChangeAuditEntityListenerTest {
 
@@ -31,24 +37,24 @@ class ChangeAuditEntityListenerTest {
 
     @Test
     void Publish_ShouldIgnoreUnauditedEntitiesWithoutPublisherBeanLookup() {
-        ApplicationContext applicationContext = Mockito.mock(ApplicationContext.class);
-        ChangeAuditPayloadFactory payloadFactory = Mockito.mock(ChangeAuditPayloadFactory.class);
-        Mockito.when(applicationContext.getBean(ChangeAuditPayloadFactory.class)).thenReturn(payloadFactory);
-        Mockito.when(payloadFactory.build(Mockito.any(), Mockito.eq(ChangeAuditOperationTypeEnum.INSERT)))
+        ApplicationContext applicationContext = mock(ApplicationContext.class);
+        ChangeAuditPayloadFactory payloadFactory = mock(ChangeAuditPayloadFactory.class);
+        when(applicationContext.getBean(ChangeAuditPayloadFactory.class)).thenReturn(payloadFactory);
+        when(payloadFactory.build(any(), eq(ChangeAuditOperationTypeEnum.INSERT)))
                .thenReturn(Optional.empty());
         new SpringContextHolder().setApplicationContext(applicationContext);
 
         ChangeAuditEntityListener listener = new ChangeAuditEntityListener();
 
         Assertions.assertDoesNotThrow(() -> listener.onPostPersist(new AgreementUserEntity()));
-        Mockito.verify(applicationContext, Mockito.never()).publishEvent(Mockito.any());
+        verify(applicationContext, never()).publishEvent(any());
     }
 
     @Test
     void Publish_ShouldDispatchBuiltAuditEvent() {
-        ApplicationContext applicationContext = Mockito.mock(ApplicationContext.class);
-        ChangeAuditPayloadFactory payloadFactory = Mockito.mock(ChangeAuditPayloadFactory.class);
-        Mockito.when(applicationContext.getBean(ChangeAuditPayloadFactory.class)).thenReturn(payloadFactory);
+        ApplicationContext applicationContext = mock(ApplicationContext.class);
+        ChangeAuditPayloadFactory payloadFactory = mock(ChangeAuditPayloadFactory.class);
+        when(applicationContext.getBean(ChangeAuditPayloadFactory.class)).thenReturn(payloadFactory);
         ChangeAuditEvent event = new ChangeAuditEvent(
                 "agreement-id",
                 "partner",
@@ -57,7 +63,7 @@ class ChangeAuditEntityListenerTest {
                 ChangeAuditOperationTypeEnum.INSERT,
                 Map.of("agreement_k", "agreement-id")
         );
-        Mockito.when(payloadFactory.build(Mockito.any(), Mockito.eq(ChangeAuditOperationTypeEnum.INSERT)))
+        when(payloadFactory.build(any(), eq(ChangeAuditOperationTypeEnum.INSERT)))
                .thenReturn(Optional.of(event));
         new SpringContextHolder().setApplicationContext(applicationContext);
 
@@ -65,6 +71,6 @@ class ChangeAuditEntityListenerTest {
 
         listener.onPostPersist(new AgreementUserEntity());
 
-        Mockito.verify(applicationContext).publishEvent(event);
+        verify(applicationContext).publishEvent(event);
     }
 }

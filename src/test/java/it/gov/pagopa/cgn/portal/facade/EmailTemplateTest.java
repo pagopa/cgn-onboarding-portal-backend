@@ -85,6 +85,39 @@ class EmailTemplateTest
         assertTrue(body.contains(String.valueOf(entitiesToDeleteOnEyca)),
                    "Body should contain entitiesToDeleteOnEyca");
         assertFalse(body.contains("Opportunità rifiutate da EYCA"), "Body should not contain the rejections table");
+        assertFalse(body.contains("Immagini non inviate a EYCA"), "Body should not contain the images table");
+    }
+
+    @Test
+    void bodyShouldContainImagesNotSentForSendDiscountsToEyca() {
+        Context ctx = new Context();
+        ctx.setVariable("entitiesToCreateOnEyca", 0);
+        ctx.setVariable("entitiesToUpdateOnEyca", 1);
+        ctx.setVariable("entitiesToDeleteOnEyca", 0);
+        ctx.setVariable("imagesNotSentToEyca",
+                        List.of(new ExportService.EycaSkippedImageRowView(42L,
+                                                                          "Vendor <test>",
+                                                                          "Immagine di 2,0 MB, oltre il limite di 1 MB")));
+
+        String body = htmlTemplateEngine.process(TemplateEmail.SEND_DISCOUNTS_TO_EYCA.getTemplateName(), ctx);
+
+        assertTrue(body.contains("Immagini non inviate a EYCA"));
+        assertTrue(body.contains("42"));
+        assertTrue(body.contains("Vendor &lt;test&gt;"));
+        assertTrue(body.contains("Immagine di 2,0 MB, oltre il limite di 1 MB"));
+    }
+
+    @Test
+    void bodyShouldNotContainImagesTableWhenNoImageIsSkipped() {
+        Context ctx = new Context();
+        ctx.setVariable("entitiesToCreateOnEyca", 0);
+        ctx.setVariable("entitiesToUpdateOnEyca", 1);
+        ctx.setVariable("entitiesToDeleteOnEyca", 0);
+        ctx.setVariable("imagesNotSentToEyca", List.of());
+
+        String body = htmlTemplateEngine.process(TemplateEmail.SEND_DISCOUNTS_TO_EYCA.getTemplateName(), ctx);
+
+        assertFalse(body.contains("Immagini non inviate a EYCA"));
     }
 
     @Test

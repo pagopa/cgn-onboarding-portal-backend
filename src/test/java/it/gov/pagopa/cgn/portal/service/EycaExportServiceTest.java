@@ -89,6 +89,9 @@ class EycaExportServiceTest
     private ParamFacade paramFacade;
     private PlatformTransactionManager transactionManager;
     private AgreementEntity agreement;
+    private EycaImageSizeReader imageSizeReader;
+
+    private static final long CONFORMING_IMAGE_BYTES = 500_000L;
 
     @BeforeEach
     void init() {
@@ -140,6 +143,8 @@ class EycaExportServiceTest
 
         eycaExportServiceMock = mock(EycaExportService.class);
         exportServiceMock = mock(ExportService.class);
+        imageSizeReader = mock(EycaImageSizeReader.class);
+        when(imageSizeReader.contentLength(anyString())).thenReturn(OptionalLong.of(CONFORMING_IMAGE_BYTES));
 
         exportService = new ExportService(agreementRepository,
                                           discountRepository,
@@ -150,6 +155,7 @@ class EycaExportServiceTest
                                           updateDataExportEycaConverter,
                                           deleteDataExportEycaConverter,
                                           emailNotificationFacade,
+                                          imageSizeReader,
                                           transactionManager);
 
     }
@@ -644,7 +650,7 @@ class EycaExportServiceTest
         verify(eycaExportServiceMock, never()).searchDiscount(any(), anyString(), anyBoolean());
         verify(eycaExportServiceMock, never()).createDiscount(any(), anyString());
         verify(emailNotificationFacade, times(1)).notifyAdminForJobEycaFailure(contains("EycaAuthenticationException"));
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(anyList(), anyInt(), anyInt(), anyInt(), anyList());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(anyList(), anyInt(), anyInt(), anyInt(), anyList(), anyList());
     }
 
     @Test
@@ -872,7 +878,7 @@ class EycaExportServiceTest
         verify(eycaExportServiceMock, never()).listDiscounts(any(), any(), any());
         verify(eycaExportServiceMock, never()).createDiscount(any(), any());
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -886,7 +892,7 @@ class EycaExportServiceTest
         verify(eycaExportServiceMock, never()).createDiscount(any(), any());
         verify(eycaExportServiceMock, never()).deleteDiscount(any(), any());
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -902,7 +908,7 @@ class EycaExportServiceTest
 
         verify(discountRepository, never()).save(any(DiscountEntity.class));
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -917,7 +923,7 @@ class EycaExportServiceTest
         exportService.sendDiscountsToEyca();
 
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -931,7 +937,7 @@ class EycaExportServiceTest
         verify(eycaExportServiceMock, times(1)).deleteDiscount(any(), any());
         verify(discountRepository, never()).save(any(DiscountEntity.class));
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -945,7 +951,7 @@ class EycaExportServiceTest
 
         verify(eycaExportServiceMock, never()).listDiscounts(any(), any(), any());
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -960,7 +966,7 @@ class EycaExportServiceTest
         exportService.sendDiscountsToEyca();
 
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -975,7 +981,7 @@ class EycaExportServiceTest
         exportService.sendDiscountsToEyca();
 
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -988,7 +994,7 @@ class EycaExportServiceTest
 
         verify(eycaExportServiceMock, times(1)).deleteDiscount(any(), any());
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), any(), any(), any(), any(), any());
     }
 
     private static EycaRateLimitInterruptedException interruptedWait() {
@@ -1203,6 +1209,17 @@ class EycaExportServiceTest
         exportService.sendDiscountsToEyca();
 
         verify(eycaExportServiceMock, times(2)).deleteDiscount(any(), any());
+        String serverError = HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase();
+        verifyRejections(List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_DELETE,
+                                                                        6L,
+                                                                        "vendor_0",
+                                                                        null,
+                                                                        serverError),
+                                 new ExportService.EycaRejectionRowView(ExportService.OPERATION_DELETE,
+                                                                        8L,
+                                                                        "vendor_0",
+                                                                        null,
+                                                                        serverError)));
     }
 
     @Test
@@ -1225,6 +1242,17 @@ class EycaExportServiceTest
 
         exportService.sendDiscountsToEyca();
         verify(eycaExportServiceMock, times(4)).deleteDiscount(any(), any());
+        verify(emailNotificationFacade).notifyAdminForJobEyca(
+                anyList(),
+                anyInt(),
+                anyInt(),
+                anyInt(),
+                argThat(rejections -> rejections.size() == 4 &&
+                                      rejections.stream()
+                                                .allMatch(row -> ExportService.OPERATION_DELETE.equals(row.operation()) &&
+                                                                 HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase()
+                                                                                                 .equals(row.text()))),
+                anyList());
     }
 
     @Test
@@ -1350,6 +1378,165 @@ class EycaExportServiceTest
     }
 
     @Test
+    void listAllDiscountsOnEyca_readsEveryPageUntilAShorterOne() {
+        when(eycaExportServiceMock.listDiscounts(1, ExportService.EYCA_LIST_PAGE_SIZE, ExportService.JSON))
+               .thenReturn(listResponseWith(fullListPage("page1-")));
+        when(eycaExportServiceMock.listDiscounts(2, ExportService.EYCA_LIST_PAGE_SIZE, ExportService.JSON))
+               .thenReturn(listResponseWith(discountItemOnEyca("page2-0", "LR")));
+
+        List<DiscountItemEyca> items = exportService.listAllDiscountsOnEyca();
+
+        assertEquals(ExportService.EYCA_LIST_PAGE_SIZE + 1, items.size());
+        assertEquals("page2-0", items.getLast().getId());
+        verify(eycaExportServiceMock, times(2)).listDiscounts(anyInt(), anyInt(), anyString());
+    }
+
+    @Test
+    void listAllDiscountsOnEyca_stopsOnAnEmptyPageAfterAFullOne() {
+        when(eycaExportServiceMock.listDiscounts(1, ExportService.EYCA_LIST_PAGE_SIZE, ExportService.JSON))
+               .thenReturn(listResponseWith(fullListPage("page1-")));
+        when(eycaExportServiceMock.listDiscounts(2, ExportService.EYCA_LIST_PAGE_SIZE, ExportService.JSON))
+               .thenReturn(new DiscountResponseEyca());
+
+        List<DiscountItemEyca> items = exportService.listAllDiscountsOnEyca();
+
+        assertEquals(ExportService.EYCA_LIST_PAGE_SIZE, items.size());
+        verify(eycaExportServiceMock, times(2)).listDiscounts(anyInt(), anyInt(), anyString());
+    }
+
+    @Test
+    void listAllDiscountsOnEyca_stopsAtTheSafetyLimit() {
+        when(eycaExportServiceMock.listDiscounts(anyInt(), anyInt(), anyString()))
+               .thenReturn(listResponseWith(fullListPage("page-")));
+
+        List<DiscountItemEyca> items = exportService.listAllDiscountsOnEyca();
+
+        assertEquals(ExportService.EYCA_LIST_MAX_PAGES * ExportService.EYCA_LIST_PAGE_SIZE, items.size());
+        verify(eycaExportServiceMock, times(ExportService.EYCA_LIST_MAX_PAGES))
+               .listDiscounts(anyInt(), anyInt(), anyString());
+    }
+
+    @Test
+    void skipOversizedImages_keepsImagesUpToOneMegabyte() {
+        EycaDataExportViewEntity row = rowWithImage(1L, "https://cdn/limit.jpg");
+        when(imageSizeReader.contentLength("https://cdn/limit.jpg"))
+               .thenReturn(OptionalLong.of(ExportService.EYCA_IMAGE_MAX_BYTES));
+
+        List<ExportService.EycaSkippedImageRowView> skipped = exportService.skipOversizedImages(List.of(row));
+
+        assertTrue(skipped.isEmpty());
+        assertEquals("https://cdn/limit.jpg", row.getImage());
+    }
+
+    @Test
+    void skipOversizedImages_removesImagesOverOneMegabyte() {
+        EycaDataExportViewEntity row = rowWithImage(1L, "https://cdn/large.jpg");
+        when(imageSizeReader.contentLength("https://cdn/large.jpg")).thenReturn(OptionalLong.of(2_097_152L));
+
+        List<ExportService.EycaSkippedImageRowView> skipped = exportService.skipOversizedImages(List.of(row));
+
+        assertEquals(List.of(new ExportService.EycaSkippedImageRowView(1L,
+                                                                       "Test Vendor",
+                                                                       "Immagine di 2,0 MB, oltre il limite di 1 MB")),
+                     skipped);
+        assertNull(row.getImage());
+    }
+
+    @Test
+    void skipOversizedImages_removesImagesWithoutSize() {
+        EycaDataExportViewEntity row = rowWithImage(1L, "https://cdn/nolength.jpg");
+        when(imageSizeReader.contentLength("https://cdn/nolength.jpg")).thenReturn(OptionalLong.empty());
+
+        List<ExportService.EycaSkippedImageRowView> skipped = exportService.skipOversizedImages(List.of(row));
+
+        assertEquals(List.of(new ExportService.EycaSkippedImageRowView(1L,
+                                                                       "Test Vendor",
+                                                                       ExportService.IMAGE_SIZE_NOT_AVAILABLE)),
+                     skipped);
+        assertNull(row.getImage());
+    }
+
+    @Test
+    void skipOversizedImages_readsEachImageOnceAndOnlyForRowsToSend() {
+        EycaDataExportViewEntity first = rowWithImage(1L, "https://cdn/shared.jpg");
+        EycaDataExportViewEntity second = rowWithImage(2L, "https://cdn/shared.jpg");
+        EycaDataExportViewEntity toDelete = rowWithImage(3L, "https://cdn/deleted.jpg");
+        toDelete.setLive(ExportService.LIVE_NO);
+        EycaDataExportViewEntity withoutImage = rowWithImage(4L, null);
+        EycaDataExportViewEntity blankImage = rowWithImage(5L, " ");
+
+        List<ExportService.EycaSkippedImageRowView> skipped =
+                exportService.skipOversizedImages(List.of(first, second, toDelete, withoutImage, blankImage));
+
+        assertTrue(skipped.isEmpty());
+        verify(imageSizeReader, times(1)).contentLength("https://cdn/shared.jpg");
+        verify(imageSizeReader, times(1)).contentLength(anyString());
+        assertEquals("https://cdn/deleted.jpg", toDelete.getImage());
+    }
+
+    @Test
+    void sendDiscountsToEyca_reportsImagesNotSentInTheSummary() {
+        initMockitoPreconditions();
+        EycaDataExportViewEntity entity = updatableEntity(1L, "test-update-id-001", "HB");
+        entity.setImage("https://cdn/large.jpg");
+        when(eycaDataExportRepository.findAll()).thenReturn(new ArrayList<>(List.of(entity)));
+        when(imageSizeReader.contentLength("https://cdn/large.jpg")).thenReturn(OptionalLong.of(2_097_152L));
+        when(discountRepository.findByEycaUpdateId("test-update-id-001"))
+               .thenReturn(Optional.of(TestUtils.createSampleDiscountEntity(agreement)));
+        when(eycaExportServiceMock.listDiscounts(anyInt(), anyInt(), anyString()))
+               .thenReturn(TestUtils.getListApiResponseEycaEmpty());
+        when(eycaExportServiceMock.searchDiscount(any(SearchDiscountRequestEyca.class), anyString(), any(Boolean.class)))
+               .thenReturn(TestUtils.getSearchApiResponseEyca());
+        when(eycaExportServiceMock.updateDiscount(any(UpdateDiscountRequestEyca.class), anyString()))
+               .thenReturn(TestUtils.getApiResponse());
+
+        exportService.sendDiscountsToEyca();
+
+        verify(eycaExportServiceMock).updateDiscount(argThat(update -> update.getImageSourceWeb() == null),
+                                                     anyString());
+        verify(emailNotificationFacade).notifyAdminForJobEyca(
+                anyList(),
+                anyInt(),
+                anyInt(),
+                anyInt(),
+                anyList(),
+                argThat(images -> images.equals(List.of(new ExportService.EycaSkippedImageRowView(
+                        1L,
+                        "Test Vendor",
+                        "Immagine di 2,0 MB, oltre il limite di 1 MB")))));
+    }
+
+    private EycaDataExportViewEntity rowWithImage(Long id, String image) {
+        EycaDataExportViewEntity row = updatableEntity(id, "eyca-" + id, "HB");
+        row.setImage(image);
+        return row;
+    }
+
+    @Test
+    void syncEycaUpdateIdOnEyca_usesTheSecondPageForCategoriesAndOrphans() {
+        when(eycaExportServiceMock.listDiscounts(1, ExportService.EYCA_LIST_PAGE_SIZE, ExportService.JSON))
+               .thenReturn(listResponseWith(fullListPage("page1-")));
+        List<DiscountItemEyca> secondPage = List.of(discountItemOnEyca("page2-known", "HB", "SP"),
+                                                    discountItemOnEyca("page2-orphan", "LR"));
+        when(eycaExportServiceMock.listDiscounts(2, ExportService.EYCA_LIST_PAGE_SIZE, ExportService.JSON))
+               .thenReturn(listResponseWith(secondPage));
+        when(discountRepository.findByEycaUpdateId(anyString()))
+               .thenReturn(Optional.of(TestUtils.createSampleDiscountEntity(agreement)));
+        when(discountRepository.findByEycaUpdateId("page2-orphan")).thenReturn(Optional.empty());
+        EycaDataExportViewEntity rowOnSecondPage = updatableEntity(1L, "page2-known", "HB");
+        rowOnSecondPage.setLive(ExportService.LIVE_NO);
+        List<EycaDataExportViewEntity> exportViewEntities = new ArrayList<>(List.of(rowOnSecondPage));
+
+        exportService.syncEycaUpdateIdOnEyca(exportViewEntities);
+
+        assertEquals(List.of("HB", "SP"), rowOnSecondPage.getEycaCategories());
+        assertEquals(2, exportViewEntities.size());
+        EycaDataExportViewEntity orphan = exportViewEntities.getLast();
+        assertEquals("page2-orphan", orphan.getEycaUpdateId());
+        assertEquals(ExportService.LIVE_NO, orphan.getLive());
+    }
+
+    @Test
     void sendUpdateEycaDiscounts_CategoriesOnEyca_SendsAddedAndRemovedCodes() {
         initMockitoPreconditions();
 
@@ -1418,9 +1605,21 @@ class EycaExportServiceTest
     }
 
     private DiscountResponseEyca listResponseWith(DiscountItemEyca item) {
+        return listResponseWith(List.of(item));
+    }
+
+    private DiscountResponseEyca listResponseWith(List<DiscountItemEyca> items) {
         DiscountResponseEyca response = TestUtils.getListApiResponseEycaEmpty();
-        response.getApiResponse().getData().setDiscount(List.of(item));
+        response.getApiResponse().getData().setDiscount(items);
         return response;
+    }
+
+    private List<DiscountItemEyca> fullListPage(String idPrefix) {
+        List<DiscountItemEyca> items = new ArrayList<>();
+        for (int i = 0; i < ExportService.EYCA_LIST_PAGE_SIZE; i++) {
+            items.add(discountItemOnEyca(idPrefix + i, "LR"));
+        }
+        return items;
     }
 
     @Test
@@ -1482,7 +1681,7 @@ class EycaExportServiceTest
 
         verify(emailNotificationFacade).notifyAdminForJobEyca(anyList(), anyInt(), anyInt(), anyInt(), argThat(
                 rejections -> rejections.size() == 1 && rejections.getFirst().code() == null &&
-                              rejections.getFirst().text().startsWith("500")));
+                              rejections.getFirst().text().startsWith("500")), anyList());
     }
 
     @Test
@@ -1589,7 +1788,7 @@ class EycaExportServiceTest
     }
 
     @Test
-    void sendDeleteEycaDiscounts_ServerError_GoesToEycaAdminNotToRejections() {
+    void sendDeleteEycaDiscounts_ServerError_GoesToEycaAdminAndToRejections() {
         prepareDelete();
         when(eycaExportServiceMock.deleteDiscount(any(IdRequestEyca.class), anyString()))
                .thenThrow(HttpServerErrorException.create(HttpStatus.INTERNAL_SERVER_ERROR,
@@ -1600,7 +1799,11 @@ class EycaExportServiceTest
 
         exportService.sendDiscountsToEyca();
 
-        verifyRejections(List.of());
+        verifyRejections(List.of(new ExportService.EycaRejectionRowView(ExportService.OPERATION_DELETE,
+                                                                        7L,
+                                                                        "Test Vendor",
+                                                                        null,
+                                                                        HttpStatus.INTERNAL_SERVER_ERROR + " Internal Server Error")));
     }
 
     private void prepareCreate() {
@@ -1634,7 +1837,8 @@ class EycaExportServiceTest
                                                               anyInt(),
                                                               anyInt(),
                                                               anyInt(),
-                                                              argThat(expected::equals));
+                                                              argThat(expected::equals),
+                                                              anyList());
     }
 
     private static DiscountResponseEyca eycaErrorResponse(Integer code, String text) {
