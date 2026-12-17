@@ -212,7 +212,7 @@ public class EnumTest {
                                                   "Lavoro e tirocini",
                                                   "Mobilità sostenibile",
                                                   "Salute e benessere",
-                                                  "Servizi bancari",
+                                                  "Servizi bancari e finanziari",
                                                   "Sport",
                                                   "Telefonia e internet",
                                                   "Viaggi e trasporti"}, sortedValues);
