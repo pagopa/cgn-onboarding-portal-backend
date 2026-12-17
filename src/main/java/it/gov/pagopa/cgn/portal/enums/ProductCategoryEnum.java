@@ -7,7 +7,7 @@ import lombok.Getter;
 @Getter
 public enum ProductCategoryEnum {
 
-    BANKING_SERVICES("Servizi bancari"),
+    BANKING_SERVICES("Servizi bancari e finanziari"),
     CULTURE_AND_ENTERTAINMENT("Cultura e tempo libero"),
     HEALTH("Salute e benessere"),
     HOME("Casa"),
