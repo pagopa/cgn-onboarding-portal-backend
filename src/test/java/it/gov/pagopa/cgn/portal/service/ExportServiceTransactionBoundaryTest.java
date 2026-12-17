@@ -18,6 +18,7 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.util.List;
+import java.util.OptionalLong;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -52,6 +53,8 @@ class ExportServiceTransactionBoundaryTest {
         emailNotificationFacade = mock(EmailNotificationFacade.class);
         transactionManager = mock(PlatformTransactionManager.class);
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        EycaImageSizeReader imageSizeReader = mock(EycaImageSizeReader.class);
+        when(imageSizeReader.contentLength(anyString())).thenReturn(OptionalLong.of(100_000L));
 
         exportService = new ExportService(agreementRepository,
                                           discountRepository,
@@ -62,6 +65,7 @@ class ExportServiceTransactionBoundaryTest {
                                           new UpdateDataExportEycaWrapperConverter(),
                                           new DeleteDataExportEycaWrapperConverter(),
                                           emailNotificationFacade,
+                                          imageSizeReader,
                                           transactionManager);
     }
 
@@ -78,6 +82,7 @@ class ExportServiceTransactionBoundaryTest {
                                                                       anyInt(),
                                                                       anyInt(),
                                                                       anyInt(),
+                                                                      anyList(),
                                                                       anyList());
         verify(emailNotificationFacade, never()).notifyAdminForJobEycaFailure(anyString());
     }
@@ -88,7 +93,7 @@ class ExportServiceTransactionBoundaryTest {
 
         exportService.sendDiscountsToEyca();
 
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt(), any(), any());
         verify(emailNotificationFacade, never()).notifyEycaAdmin(anyList(), anyList(), anyList());
         verify(emailNotificationFacade, never()).notifyAdminForJobEycaFailure(anyString());
     }
@@ -109,6 +114,7 @@ class ExportServiceTransactionBoundaryTest {
                                                                       anyInt(),
                                                                       anyInt(),
                                                                       anyInt(),
+                                                                      anyList(),
                                                                       anyList());
         inOrder.verify(emailNotificationFacade).notifyEycaAdmin(anyList(), anyList(), anyList());
         verify(emailNotificationFacade, never()).notifyAdminForJobEycaFailure(anyString());
@@ -127,7 +133,7 @@ class ExportServiceTransactionBoundaryTest {
         exportService.sendDiscountsToEyca();
 
         verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt(), any(), any());
         verify(emailNotificationFacade, never()).notifyEycaAdmin(anyList(), anyList(), anyList());
     }
 
@@ -141,7 +147,7 @@ class ExportServiceTransactionBoundaryTest {
         var inOrder = inOrder(transactionManager, emailNotificationFacade);
         inOrder.verify(transactionManager).commit(any(TransactionStatus.class));
         inOrder.verify(emailNotificationFacade).notifyAdminForJobEycaFailure(anyString());
-        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt(), any());
+        verify(emailNotificationFacade, never()).notifyAdminForJobEyca(any(), anyInt(), anyInt(), anyInt(), any(), any());
     }
 
     private static List<EycaDataExportViewEntity> staticCodeCreateRow() {
